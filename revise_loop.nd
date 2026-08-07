@@ -1,0 +1,36 @@
+// revise_loop.nd — iterative refinement, expressed as Nodus workflow syntax.
+//
+// LangGraph models "revise until good enough" as a CYCLE in the graph:
+//     g.add_edge("generate", "grade")
+//     g.add_conditional_edges("grade", is_good, {True: END, False: "revise"})
+//     g.add_edge("revise", "generate")     # <- the back-edge: a real graph cycle
+//
+// Nodus's `after` graph is ACYCLIC. A back-edge (`step generate after revise` +
+// `step revise after generate`) is rejected at runtime with a `workflow_error`:
+//   "Dependency cycle detected: generate -> revise -> generate"
+// (topology_demo.py demonstrates that rejection). So the loop is CONTROL FLOW: a
+// bounded `while` inside one step, not a graph edge. Same outcome, different model.
+import "std:memory" as memory
+
+// The revise "cycle" — a while loop, not a graph back-edge. Bounded, like
+// LangGraph's recursion_limit; here max 3 passes or score >= 80.
+workflow refine {
+    step draft {
+        memory.put("text", generate(topic()))
+        memory.put("score", grade(memory.get("text")))
+        return memory.get("score")
+    }
+    step polish after draft {
+        let rounds = 0i
+        while (memory.get("score") < 80i && rounds < 3i) {
+            memory.put("text", revise(memory.get("text")))
+            memory.put("score", grade(memory.get("text")))
+            rounds = rounds + 1i
+        }
+        write_report(workdir(), memory.get("text"))
+        return {"rounds": rounds, "score": memory.get("score")}
+    }
+}
+let r = run_workflow(refine)
+let p = r["steps"]["polish"]
+print("refined in \(p["rounds"]) revise pass(es); final score \(p["score"])")

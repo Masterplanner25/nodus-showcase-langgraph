@@ -1,0 +1,57 @@
+// langgraph_flow.nd — a LangGraph StateGraph, expressed as Nodus workflow syntax.
+//
+// The thesis: graph-AS-SYNTAX. LangGraph builds a graph imperatively —
+//     g = StateGraph(State)
+//     g.add_node("classify", classify); g.add_node("sentiment", ...); ...
+//     g.add_edge(START, "classify")
+//     g.add_edge("classify", "sentiment"); g.add_edge("classify", "keywords")
+//     g.add_edge("sentiment", "merge");   g.add_edge("keywords", "merge")   # fan-in
+//     g.add_edge("merge", "respond");     g.add_edge("respond", END)
+// — 5 nodes + 7 edges as separate builder calls, with the topology scattered
+// across imperative statements and string-keyed names.
+//
+// In Nodus the dependency graph IS the code: `step X after A, B` declares the
+// edges inline. Fan-out (two steps after classify) and fan-in (merge after both)
+// read straight off the page. Conditional routing is plain control flow, not an
+// add_conditional_edges(...) indirection.
+//
+// NOTE: this showcases the workflow DSL's *readability*, not durability —
+// LangGraph's channel-state/replay engine is more rigorous there (matrix #9).
+
+import "std:memory" as memory
+
+workflow analyze {
+    step classify {
+        let text = input_text()
+        memory.put("text", text)
+        memory.put("kind", classify_text(text))
+        return memory.get("kind")
+    }
+    step sentiment after classify {            // fan-out branch 1
+        memory.put("sentiment", score_sentiment(memory.get("text")))
+        return memory.get("sentiment")
+    }
+    step keywords after classify {             // fan-out branch 2
+        memory.put("keywords", extract_keywords(memory.get("text")))
+        return memory.get("keywords")
+    }
+    step merge after sentiment, keywords {     // fan-in: depends on BOTH branches
+        let summary = "kind=\(memory.get("kind")), sentiment=\(memory.get("sentiment")), keywords=\(memory.get("keywords"))"
+        memory.put("summary", summary)
+        return summary
+    }
+    step respond after merge {
+        let priority = "normal"
+        if (memory.get("sentiment") == "negative") {   // conditional routing = plain `if`
+            priority = "high"
+        }
+        let report = "[\(priority)] \(memory.get("summary"))"
+        write_report(workdir(), report)
+        return priority
+    }
+}
+
+let result = run_workflow(analyze)
+print("graph ran; fan-in at 'merge' waited for both branches")
+print("nodes -> \(result["steps"])")
+print("failed -> \(result["failed"])")

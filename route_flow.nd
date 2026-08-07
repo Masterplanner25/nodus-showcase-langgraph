@@ -1,0 +1,36 @@
+// route_flow.nd — conditional ROUTING, expressed as Nodus workflow syntax.
+//
+// LangGraph routes with a conditional edge that SKIPS the un-taken nodes:
+//     g.add_conditional_edges("classify", route_fn,
+//         {"billing": "billing_h", "technical": "technical_h", "general": "general_h"})
+// route_fn returns a key; only that one handler NODE runs, the others are skipped.
+//
+// Nodus's workflow DAG runs every DECLARED step (see EVALUATION.md — there is no
+// per-step guard, and the Goal DSL is identical). So routing is expressed as
+// in-step dispatch: one `route` step that CALLS the handler for the classified
+// kind. Exactly one handler function runs — but it is a called function, not a
+// pruned graph node. That is the honest difference this file makes visible.
+import "std:memory" as memory
+
+// Conditional dispatch = plain control flow (`match`), not a graph edge.
+// Exactly one handler runs; the others are never called.
+workflow route_ticket {
+    step classify {
+        let text = input_text()
+        memory.put("text", text)
+        memory.put("kind", classify_text(text))
+        return memory.get("kind")
+    }
+    step route after classify {
+        let kind = memory.get("kind")
+        let reply = match kind {
+            "billing" => handle_billing(memory.get("text")),
+            "technical" => handle_technical(memory.get("text")),
+            _ => handle_general(memory.get("text")),
+        }
+        write_report(workdir(), "[\(kind)] \(reply)")
+        return reply
+    }
+}
+let r = run_workflow(route_ticket)
+print("routed: kind=\(r["steps"]["classify"]) -> \(r["steps"]["route"])")

@@ -1,0 +1,46 @@
+// compose_flow.nd — conditional SUBGRAPH selection, by COMPOSITION.
+//
+// LangGraph's add_conditional_edges skips whole nodes inside ONE flat graph.
+// Nodus composes instead: a step chooses which SUB-WORKFLOW to run with `match`;
+// the un-taken pipeline's steps never execute, and the chosen one is a real DAG
+// with its own steps/deps. This is Nodus's answer to "route to one of N
+// multi-step branches" — control flow selecting nested graphs, not edges in a
+// single flat graph. (See EVALUATION.md: it's a different model, not a gap.)
+import "std:memory" as memory
+
+workflow billing_pipeline {
+    step validate {
+        note("billing.validate")
+        return "validated"
+    }
+    step refund after validate {
+        note("billing.refund")
+        return "refunded"
+    }
+}
+workflow technical_pipeline {
+    step reproduce {
+        note("tech.reproduce")
+        return "reproduced"
+    }
+    step escalate after reproduce {
+        note("tech.escalate")
+        return "escalated"
+    }
+}
+// Conditional subgraph selection: exactly ONE pipeline runs.
+workflow router {
+    step classify {
+        memory.put("kind", classify_text(input_text()))
+        return memory.get("kind")
+    }
+    step dispatch after classify {
+        let sub = match memory.get("kind") {
+            "billing" => run_workflow(billing_pipeline),
+            _ => run_workflow(technical_pipeline),
+        }
+        return sub["steps"]
+    }
+}
+let top = run_workflow(router)
+print("routed '\(top["steps"]["classify"])' -> ran subgraph steps: \(top["steps"]["dispatch"])")
