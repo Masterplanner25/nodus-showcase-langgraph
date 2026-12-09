@@ -1,11 +1,8 @@
 // compose_flow.nd — conditional SUBGRAPH selection, by COMPOSITION.
 //
-// LangGraph's add_conditional_edges skips whole nodes inside ONE flat graph.
-// Nodus composes instead: a step chooses which SUB-WORKFLOW to run with `match`;
-// the un-taken pipeline's steps never execute, and the chosen one is a real DAG
-// with its own steps/deps. This is Nodus's answer to "route to one of N
-// multi-step branches" — control flow selecting nested graphs, not edges in a
-// single flat graph. (See EVALUATION.md: it's a different model, not a gap.)
+// route_flow.nd skips single steps with `when`. To choose between whole multi-step
+// pipelines, a step picks which SUB-WORKFLOW to run with `match`: the un-taken
+// pipeline's steps never execute, and the chosen one is a real DAG.
 import "std:memory" as memory
 
 workflow billing_pipeline {
