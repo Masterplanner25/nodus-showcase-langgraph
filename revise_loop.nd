@@ -1,36 +1,42 @@
-// revise_loop.nd — iterative refinement, expressed as Nodus workflow syntax.
+// revise_loop.nd — iterative refinement, expressed as a Nodus goal.
 //
 // LangGraph models "revise until good enough" as a CYCLE in the graph:
 //     g.add_edge("generate", "grade")
 //     g.add_conditional_edges("grade", is_good, {True: END, False: "revise"})
 //     g.add_edge("revise", "generate")     # <- the back-edge: a real graph cycle
 //
-// Nodus's `after` graph is ACYCLIC. A back-edge (`step generate after revise` +
-// `step revise after generate`) is rejected at runtime with a `workflow_error`:
-//   "Dependency cycle detected: generate -> revise -> generate"
-// (topology_demo.py demonstrates that rejection). So the loop is CONTROL FLOW: a
-// bounded `while` inside one step, not a graph edge. Same outcome, different model.
-import "std:memory" as memory
+// Nodus's `after` graph is ACYCLIC, and a back-edge is refused when the graph is
+// built. The loop is a `goal`: run this workflow until a checkpoint is reached, or
+// the budget runs out. Each pass resumes from the last checkpoint with its `state`
+// intact, and running out of budget is an error, not a quiet stop. (`goal ... over`
+// is Experimental in Nodus.)
 
-// The revise "cycle" — a while loop, not a graph back-edge. Bounded, like
-// LangGraph's recursion_limit; here max 3 passes or score >= 80.
 workflow refine {
-    step draft {
-        memory.put("text", generate(topic()))
-        memory.put("score", grade(memory.get("text")))
-        return memory.get("score")
-    }
-    step polish after draft {
-        let rounds = 0i
-        while (memory.get("score") < 80i && rounds < 3i) {
-            memory.put("text", revise(memory.get("text")))
-            memory.put("score", grade(memory.get("text")))
-            rounds = rounds + 1i
-        }
-        write_report(workdir(), memory.get("text"))
-        return {"rounds": rounds, "score": memory.get("score")}
+    state text = ""
+    state score = 0i
+    state passes = 0i
+    step revise_once {
+        if (text == "") { text = generate(topic()) } else { text = revise(text) }
+        score = grade(text)
+        passes = passes + 1i
+        checkpoint "graded"
+        if (score >= 80i) { checkpoint "good_enough" }
+        return score
     }
 }
-let r = run_workflow(refine)
-let p = r["steps"]["polish"]
-print("refined in \(p["rounds"]) revise pass(es); final score \(p["score"])")
+
+goal good_draft over refine {
+    until reached("good_enough")
+    budget { max_iterations: 5 }
+}
+
+fn main() {
+    let r = run_goal(good_draft)
+    if (type(r) == "error") {
+        throw r.message
+    }
+    write_report(workdir(), r["state"]["text"])
+    print("good enough after \(r["state"]["passes"]) pass(es); score \(r["state"]["score"])")
+}
+
+main()

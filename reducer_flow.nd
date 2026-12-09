@@ -1,0 +1,38 @@
+// reducer_flow.nd — parallel branches writing the same state, as Nodus workflow syntax.
+//
+// LangGraph annotates a state channel with a reducer, so two branches can both write it:
+//     class State(TypedDict):
+//         notes: Annotated[list, operator.add]
+//         score: Annotated[int, operator.add]
+//
+// Nodus puts the policy on the cell. `+=` contributes, and the contributions are
+// combined at the join. Two rules are checked before anything runs: a plain `=` on
+// such a cell is refused, and so is a step that reads it without waiting for every
+// contributor.
+
+workflow gather {
+    state notes = [] with { merge: "append" }
+    state score = 0i with { merge: "sum" }
+
+    step plan {
+        return topic()
+    }
+    step market after plan {
+        notes += ["market for \(plan)"]
+        score += 1i
+    }
+    step rivals after plan {
+        notes += ["rivals in \(plan)"]
+        score += 2i
+    }
+    step brief after market, rivals {
+        return "\(len(notes)) notes, score \(score)"
+    }
+}
+
+fn main() {
+    let r = run_workflow(gather)
+    print("both branches landed: \(r["steps"]["brief"])")
+}
+
+main()

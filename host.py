@@ -6,18 +6,18 @@ Nodus owns the graph/control-flow; the host supplies the node implementations â€
 the same split LangGraph draws between the graph runner and the node callables.
 
 Run:
-    PYTHONPATH="C:/dev/Coding Language/src" "C:/dev/Coding Language/.venv/Scripts/python.exe" host.py
+    pip install -r requirements.txt
+    python host.py
 
 Env knobs:
-    LG_TEXT = the input text to analyze
+    LG_TEXT   = the input text to analyze
+    LG_MOCK=1 = force the deterministic nodes (ignore any provider key)
 """
 
 import os
 import sys
 
-sys.path.insert(0, "C:/dev/Coding Language/src")  # dev source must win (CLAUDE.md)
-
-from nodus.runtime.embedding import NodusRuntime  # noqa: E402
+from nodus.runtime.embedding import NodusRuntime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUTPUT_DIR = os.path.join(HERE, "output")
@@ -91,7 +91,7 @@ def main() -> int:
     if result.get("stderr"):
         sys.stderr.write(result["stderr"])
     if not result.get("ok", False):
-        print("FLOW ERROR:", result.get("error"), file=sys.stderr)
+        print("FLOW ERROR:", result["error"]["message"], file=sys.stderr)
         return 1
     print(f"\nOK. Report in: {OUTPUT_DIR}")
     return 0

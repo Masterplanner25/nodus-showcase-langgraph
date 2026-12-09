@@ -12,46 +12,39 @@
 //
 // In Nodus the dependency graph IS the code: `step X after A, B` declares the
 // edges inline. Fan-out (two steps after classify) and fan-in (merge after both)
-// read straight off the page. Conditional routing is plain control flow, not an
-// add_conditional_edges(...) indirection.
-//
-// NOTE: this showcases the workflow DSL's *readability*, not durability —
-// LangGraph's channel-state/replay engine is more rigorous there (matrix #9).
-
-import "std:memory" as memory
+// read straight off the page. An edge also carries its step's value: inside
+// `merge`, the name `sentiment` is what the sentiment step returned.
 
 workflow analyze {
     step classify {
-        let text = input_text()
-        memory.put("text", text)
-        memory.put("kind", classify_text(text))
-        return memory.get("kind")
+        return classify_text(input_text())
     }
     step sentiment after classify {            // fan-out branch 1
-        memory.put("sentiment", score_sentiment(memory.get("text")))
-        return memory.get("sentiment")
+        return score_sentiment(input_text())
     }
     step keywords after classify {             // fan-out branch 2
-        memory.put("keywords", extract_keywords(memory.get("text")))
-        return memory.get("keywords")
+        return extract_keywords(input_text())
     }
-    step merge after sentiment, keywords {     // fan-in: depends on BOTH branches
-        let summary = "kind=\(memory.get("kind")), sentiment=\(memory.get("sentiment")), keywords=\(memory.get("keywords"))"
-        memory.put("summary", summary)
-        return summary
+    step merge after classify, sentiment, keywords {   // fan-in: waits for BOTH branches
+        return "kind=\(classify), sentiment=\(sentiment), keywords=\(keywords)"
     }
-    step respond after merge {
+    step respond after merge, sentiment {
         let priority = "normal"
-        if (memory.get("sentiment") == "negative") {   // conditional routing = plain `if`
+        if (sentiment == "negative") {
             priority = "high"
         }
-        let report = "[\(priority)] \(memory.get("summary"))"
-        write_report(workdir(), report)
+        write_report(workdir(), "[\(priority)] \(merge)")
         return priority
     }
 }
 
-let result = run_workflow(analyze)
-print("graph ran; fan-in at 'merge' waited for both branches")
-print("nodes -> \(result["steps"])")
-print("failed -> \(result["failed"])")
+fn main() {
+    let result = run_workflow(analyze)
+    if (len(result["failed"]) > 0i) {
+        throw "step \(result["failed"][0i]) failed: \(result["error"])"
+    }
+    print("graph ran; fan-in at 'merge' waited for both branches")
+    print("nodes -> \(result["steps"])")
+}
+
+main()
